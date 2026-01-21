@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: "3"
+
+env:
+  FORGEJO_SERVER_URL: https://code.knabel.dev
+  FORGEJO_REPOSITORY_OWNER:
+    sh: basename -s .git $(dirname $(git remote get-url origin))
+
+tasks:
+  test:
+    label: "Running tests"
+    desc: "Runs go tests"
+    cmd: go test ./... -race
+
+  ci:lint:
+    label: Running Lint Workflow
+    desc: "Runs golangci-lint and GoReleaser check as in CI"
+    cmd: act --workflows .github/workflows/lint.yaml
+
+  ci:test:
+    label: Running Test Workflow
+    desc: "Runs tests as in CI"
+    cmd: act --workflows .github/workflows/test.yaml
+
+  ci:release:
+    label: Running Release Workflow
+    desc: "Release as in CI"
+    cmd: >-
+      act
+        --workflows .github/workflows/release.yaml
+        --secret-file .secrets
+        --vars-file .vars
+
+  gen:
+    label: "Generate and generate"
+    desc: "Generates secrets and prepares repo on first run"
+    cmds:
+      - bash .tasks/generate.sh
+    interactive: true

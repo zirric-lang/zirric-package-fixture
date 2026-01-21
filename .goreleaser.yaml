@@ -1,0 +1,150 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# vim: set ts=2 sw=2 tw=0 fo=cnqoj
+
+version: 2
+project_name: "{{ .Env.PROJECT_NAME }}"
+
+force_token: gitea
+gitea_urls:
+  api: https://code.knabel.dev/api/v1
+  download: https://code.knabel.dev
+
+release:
+  gitea:
+    owner: "{{ .Env.FORGEJO_OWNER }}"
+    name: "{{ .Env.PROJECT_REPO }}"
+
+before:
+  hooks:
+    - go mod tidy
+    - go generate ./...
+
+builds:
+  - id: "{{ .Env.PROJECT_BIN }}"
+    binary: "{{ .Env.PROJECT_BIN }}"
+    main: "./cmd/{{ .Env.PROJECT_BIN }}"
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - windows
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    # this name template makes the OS and Arch compatible with the results of `uname`.
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else if eq .Arch "386" }}i386
+      {{- else }}{{ .Arch }}{{ end }}
+      {{- if .Arm }}v{{ .Arm }}{{ end }}
+    # use zip for windows archives
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^build:"
+
+# Build an Arch Linux .pkg.tar.zst (via nfpm).
+nfpms:
+  - id: linuxpkgs
+    ids: [repotemplate]
+    package_name: repotemplate
+    formats: [archlinux, apk, deb]
+    vendor: "{{ .Env.FORGEJO_OWNER }}"
+    homepage: "{{ .Env.FORGEJO_SERVER_URL }}/{{ .Env.FORGEJO_REPOSITORY }}"
+    maintainer: "Valentin Knabel"
+    description: "{{ .Env.PROJECT_DESC }}"
+    license: MPL-2.0
+
+publishers:
+  - name: forgejo-arch
+    ids: [linuxpkgs]
+    cmd: >-
+      sh -euc '
+      case "{{ .ArtifactName }}" in
+        *.pkg.tar.zst)
+          curl -fsSL -X PUT "{{ .Env.FORGEJO_BASE_URL }}/api/packages/{{ .Env.FORGEJO_OWNER }}/arch/{{ .Env.FORGEJO_ARCH_REPO }}" \
+            --user "{{ .Env.FORGEJO_USER }}:{{ .Env.FORGEJO_TOKEN }}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary "@{{ abs .ArtifactPath }}"
+          ;;
+      esac
+      '
+
+  - name: forgejo-alpine
+    ids: [linuxpkgs]
+    cmd: >-
+      sh -euc '
+      case "{{ .ArtifactName }}" in
+        *.apk)
+          curl -fsSL -X PUT "{{ .Env.FORGEJO_BASE_URL }}/api/packages/{{ .Env.FORGEJO_OWNER }}/alpine/{{ .Env.FORGEJO_ALPINE_BRANCH }}/{{ .Env.FORGEJO_ALPINE_REPO }}" \
+            --user "{{ .Env.FORGEJO_USER }}:{{ .Env.FORGEJO_TOKEN }}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary "@{{ abs .ArtifactPath }}"
+          ;;
+      esac
+      '
+
+  - name: forgejo-debian
+    ids: [linuxpkgs]
+    cmd: >-
+      sh -euc '
+      case "{{ .ArtifactName }}" in
+        *.deb)
+          curl --fail-with-body -sS -X PUT "{{ .Env.FORGEJO_BASE_URL }}/api/packages/{{ .Env.FORGEJO_OWNER }}/debian/pool/{{ .Env.FORGEJO_DEBIAN_DIST }}/{{ .Env.FORGEJO_DEBIAN_COMPONENT }}/upload" \
+            --user "{{ .Env.FORGEJO_USER }}:{{ .Env.FORGEJO_TOKEN }}" \
+            -H "Content-Type: application/octet-stream" \
+            --upload-file "{{ abs .ArtifactPath }}"
+          ;;
+      esac
+      '
+
+dockers_v2:
+  - images:
+      - "{{ .Env.CONTAINER_REGISTRY }}/{{ .Env.CONTAINER_OWNER }}/{{ .Env.CONTAINER_IMAGE }}"
+    tags:
+      - "{{ .Version }}"
+      - latest
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    dockerfile: Dockerfile
+    sbom: none
+
+homebrew_casks:
+  - name: "{{ .Env.PACKAGE_NAME }}"
+    description: "{{ .Env.PROJECT_DESC }}"
+    homepage: "{{ .Env.FORGEJO_SERVER_URL }}/{{ .Env.FORGEJO_REPOSITORY }}"
+
+    repository:
+      owner: "{{ .Env.HOMEBREW_TAP_OWNER }}"
+      name: "{{ .Env.HOMEBREW_TAP_NAME }}"
+      branch: "{{ .Env.HOMEBREW_TAP_BRANCH }}"
+      token: "{{ .Env.FORGEJO_TOKEN }}"
+
+    commit_author:
+      name: "{{ .Env.HOMEBREW_TAP_AUTHOR_NAME }}"
+      email: "{{ .Env.HOMEBREW_TAP_AUTHOR_EMAIL }}"
+
+    caveats: |
+      Run `{{ .Env.PACKAGE_NAME }} --help` to get started.
