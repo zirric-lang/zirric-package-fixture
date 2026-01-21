@@ -1,11 +1,3 @@
-# template
+# Zirric Package Fixture
 
-Quick starter template for new Go repositories.
-
-To get started, change:
-
-- module name in `go.mod`
-- package names in `.go` files
-- rename `./cmd/template`
-- update README.md
-- `Dockerfile`
+An example cave package for Zirric and its testing suite.
